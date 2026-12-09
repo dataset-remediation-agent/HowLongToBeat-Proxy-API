@@ -2,6 +2,7 @@ package io.github.darefox.hltbproxy.cache
 
 import org.apache.commons.collections4.map.AbstractReferenceMap
 import org.apache.commons.collections4.map.ReferenceMap
+import java.io.ObjectInputFilter
 import java.lang.ref.SoftReference
 import java.lang.ref.WeakReference
 import java.security.MessageDigest
@@ -117,6 +118,13 @@ object CacheSnapshotRestorer {
         }
         val bais = java.io.ByteArrayInputStream(bytes)
         val ois = java.io.ObjectInputStream(bais)
+        // No snapshot DTO is defined here. Allow only plain data types; add any
+        // future exporter types explicitly after reviewing their serialization hooks.
+        ois.setObjectInputFilter(ObjectInputFilter.Config.createFilter(
+            "maxdepth=16;maxrefs=100000;maxarray=1000000;" +
+                "java.lang.String;java.lang.Boolean;java.lang.Integer;java.lang.Long;" +
+                "java.lang.Double;java.lang.Number;!*"
+        ))
         //CWE-502
         //SINK
         val restored = ois.readObject()
