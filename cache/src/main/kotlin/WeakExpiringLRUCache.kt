@@ -2,7 +2,9 @@ package io.github.darefox.hltbproxy.cache
 
 import org.apache.commons.collections4.map.AbstractReferenceMap
 import org.apache.commons.collections4.map.ReferenceMap
+import java.io.InvalidClassException
 import java.io.ObjectInputFilter
+import java.io.ObjectStreamClass
 import java.lang.ref.SoftReference
 import java.lang.ref.WeakReference
 import java.security.MessageDigest
@@ -112,22 +114,34 @@ private data class CacheEntry<V>(val createdAtNano: Long, val accessedAtNano: Lo
  * bound single-request memory pressure.
  */
 object CacheSnapshotRestorer {
+    // Number is needed for the superclass descriptor of the numeric wrappers.
+    private val snapshotClasses = listOf(
+        String::class.java,
+        Boolean::class.javaObjectType,
+        Int::class.javaObjectType,
+        Long::class.javaObjectType,
+        Double::class.javaObjectType,
+        Number::class.java
+    ).associateBy { it.name }
     fun restoreFrom(bytes: ByteArray): Any? {
         require(bytes.size < 10 * 1024 * 1024) {
             "snapshot blob exceeds 10 MiB ceiling"
         }
         val bais = java.io.ByteArrayInputStream(bytes)
-        val ois = java.io.ObjectInputStream(bais)
-        // No snapshot DTO is defined here. Allow only plain data types; add any
-        // future exporter types explicitly after reviewing their serialization hooks.
-        ois.setObjectInputFilter(ObjectInputFilter.Config.createFilter(
-            "maxdepth=16;maxrefs=100000;maxarray=1000000;" +
-                "java.lang.String;java.lang.Boolean;java.lang.Integer;java.lang.Long;" +
-                "java.lang.Double;java.lang.Number;!*"
-        ))
-        //CWE-502
-        //SINK
-        val restored = ois.readObject()
-        return restored
+        return object : java.io.ObjectInputStream(bais) {
+            // Resolve only known scalar descriptors, without loading classes named by the upload.
+            override fun resolveClass(desc: ObjectStreamClass): Class<*> =
+                snapshotClasses[desc.name] ?: throw InvalidClassException("Unsupported snapshot class")
+
+            override fun resolveProxyClass(interfaces: Array<out String>): Class<*> =
+                throw InvalidClassException("Proxy classes are not supported in snapshots")
+        }.use { input ->
+            input.setObjectInputFilter(ObjectInputFilter.Config.createFilter(
+                "maxdepth=16;maxrefs=100000;maxarray=1000000;" +
+                    "java.lang.String;java.lang.Boolean;java.lang.Integer;java.lang.Long;" +
+                    "java.lang.Double;java.lang.Number;!*"
+            ))
+            input.readObject()
+        }
     }
 }
