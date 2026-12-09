@@ -1,0 +1,26 @@
+name: Tests
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    container: gradle:8.12.0-jdk23
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        shell: bash
+        run: |
+          sh gradlew --no-daemon testClasses && sh gradlew --no-daemon -p buildSrc testClasses
+      - name: Run unit tests
+        shell: bash
+        run: |
+          sh gradlew --no-daemon test && sh gradlew --no-daemon -p buildSrc test
