@@ -2,6 +2,9 @@ package io.github.darefox.hltbproxy.cache
 
 import org.apache.commons.collections4.map.AbstractReferenceMap
 import org.apache.commons.collections4.map.ReferenceMap
+import java.io.InvalidClassException
+import java.io.ObjectInputStream
+import java.io.ObjectStreamClass
 import java.io.ObjectInputFilter
 import java.lang.ref.SoftReference
 import java.lang.ref.WeakReference
@@ -117,7 +120,54 @@ object CacheSnapshotRestorer {
             "snapshot blob exceeds 10 MiB ceiling"
         }
         val bais = java.io.ByteArrayInputStream(bytes)
-        val ois = java.io.ObjectInputStream(bais)
+        // Resolve only application-selected classes, before the stream's graph filter runs.
+        val snapshotTypes = listOf(
+            HashMap::class.java, LinkedHashMap::class.java, ArrayList::class.java,
+            String::class.java, Number::class.java, Int::class.javaObjectType,
+            Long::class.javaObjectType, Double::class.javaObjectType, Boolean::class.javaObjectType
+        )
+        val allowedClasses = (snapshotTypes + listOf(
+            Any::class.java, Map.Entry::class.java,
+            Boolean::class.javaPrimitiveType!!, Byte::class.javaPrimitiveType!!,
+            Char::class.javaPrimitiveType!!, Short::class.javaPrimitiveType!!,
+            Int::class.javaPrimitiveType!!, Long::class.javaPrimitiveType!!,
+            Float::class.javaPrimitiveType!!, Double::class.javaPrimitiveType!!
+        )).associateBy { it.name }
+        val ois = object : ObjectInputStream(bais) {
+            override fun resolveClass(desc: ObjectStreamClass): Class<*> {
+                val name = desc.name
+                val dimensions = name.takeWhile { it == '[' }.length
+                if (dimensions == 0) {
+                    return allowedClasses[name] ?: throw InvalidClassException("Unsupported snapshot class")
+                }
+                if (dimensions > 255) throw InvalidClassException("Unsupported snapshot array")
+
+                val component = when (val descriptor = name.substring(dimensions)) {
+                    "Z" -> Boolean::class.javaPrimitiveType
+                    "B" -> Byte::class.javaPrimitiveType
+                    "C" -> Char::class.javaPrimitiveType
+                    "S" -> Short::class.javaPrimitiveType
+                    "I" -> Int::class.javaPrimitiveType
+                    "J" -> Long::class.javaPrimitiveType
+                    "F" -> Float::class.javaPrimitiveType
+                    "D" -> Double::class.javaPrimitiveType
+                    else -> if (descriptor.startsWith('L') && descriptor.endsWith(';')) {
+                        allowedClasses[descriptor.substring(1, descriptor.lastIndex)]?.takeUnless { it.isPrimitive }
+                    } else null
+                } ?: throw InvalidClassException("Unsupported snapshot array")
+                return component.arrayType(dimensions)
+            }
+
+            override fun resolveProxyClass(interfaces: Array<String>): Class<*> {
+                throw InvalidClassException("Proxy classes are not supported in snapshots")
+            }
+
+            private fun Class<*>.arrayType(dimensions: Int): Class<*> {
+                var type = this
+                repeat(dimensions) { type = type.arrayType() }
+                return type
+            }
+        }
         // Keep this allow-list limited to the concrete data types used by snapshot producers.
         ois.setObjectInputFilter(ObjectInputFilter.Config.createFilter(
             "maxdepth=32;maxrefs=100000;maxarray=100000;" +
