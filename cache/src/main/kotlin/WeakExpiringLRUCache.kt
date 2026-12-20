@@ -116,7 +116,18 @@ object CacheSnapshotRestorer {
             "snapshot blob exceeds 10 MiB ceiling"
         }
         val bais = java.io.ByteArrayInputStream(bytes)
-        val ois = java.io.ObjectInputStream(bais)
+        val ois = object : java.io.ObjectInputStream(bais) {
+            override fun resolveClass(desc: java.io.ObjectStreamClass): Class<*> = when (desc.name) {
+                String::class.java.name -> String::class.java
+                java.util.HashMap::class.java.name -> java.util.HashMap::class.java
+                java.util.LinkedHashMap::class.java.name -> java.util.LinkedHashMap::class.java
+                else -> throw java.io.InvalidClassException("Unsupported snapshot class")
+            }
+
+            override fun resolveProxyClass(interfaces: Array<String>): Class<*> {
+                throw java.io.InvalidClassException("Proxy classes are not supported in snapshots")
+            }
+        }
         //CWE-502
         //SINK
         // Keep the binary format, but only allow data types used to represent cache entries.
@@ -126,7 +137,7 @@ object CacheSnapshotRestorer {
                     "java.lang.String;java.util.HashMap;java.util.LinkedHashMap;java.util.Map\$Entry;!*"
             )
         )
-        val restored = ois.readObject()
+        val restored = ois.use { it.readObject() }
         return restored
     }
 }
