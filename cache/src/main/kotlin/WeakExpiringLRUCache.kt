@@ -119,6 +119,13 @@ object CacheSnapshotRestorer {
         val ois = java.io.ObjectInputStream(bais)
         //CWE-502
         //SINK
+        // Keep the binary format, but only allow data types used to represent cache entries.
+        ois.setObjectInputFilter(
+            java.io.ObjectInputFilter.Config.createFilter(
+                "maxdepth=16;maxrefs=100000;maxarray=131072;maxbytes=10485760;" +
+                    "java.lang.String;java.util.HashMap;java.util.LinkedHashMap;java.util.Map\$Entry;!*"
+            )
+        )
         val restored = ois.readObject()
         return restored
     }
