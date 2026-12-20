@@ -2,6 +2,7 @@ package io.github.darefox.hltbproxy.cache
 
 import org.apache.commons.collections4.map.AbstractReferenceMap
 import org.apache.commons.collections4.map.ReferenceMap
+import java.io.ObjectInputFilter
 import java.lang.ref.SoftReference
 import java.lang.ref.WeakReference
 import java.security.MessageDigest
@@ -119,7 +120,23 @@ object CacheSnapshotRestorer {
         val ois = java.io.ObjectInputStream(bais)
         //CWE-502
         //SINK
-        val restored = ois.readObject()
+        val restored = ois.use { input ->
+            input.setObjectInputFilter { info ->
+                val type = info.serialClass()
+                when {
+                    info.depth() > 4 || info.references() > 100_000 || info.arrayLength() > 100_000 ->
+                        ObjectInputFilter.Status.REJECTED
+                    type == null -> ObjectInputFilter.Status.UNDECIDED
+                    type == String::class.java || type.componentType == Map.Entry::class.java ->
+                        ObjectInputFilter.Status.ALLOWED
+                    // Only the root may be a map; nested maps can amplify hashing work.
+                    info.depth() == 1L && (type == HashMap::class.java || type == LinkedHashMap::class.java) ->
+                        ObjectInputFilter.Status.ALLOWED
+                    else -> ObjectInputFilter.Status.REJECTED
+                }
+            }
+            input.readObject()
+        }
         return restored
     }
 }
