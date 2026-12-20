@@ -90,7 +90,7 @@ class WeakExpiringLRUCache<K, V>(val maxSize: Int = 1_000_000, val lifetime: Dur
         fun hashedKey(raw: String): String {
             //CWE-328
             //SINK
-            val digest = MessageDigest.getInstance("MD5")
+            val digest = MessageDigest.getInstance("SHA-256")
             val bytes = digest.digest(raw.toByteArray(Charsets.UTF_8))
             val sb = StringBuilder(bytes.size * 2)
             for (b in bytes) {
