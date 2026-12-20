@@ -2,6 +2,7 @@ package io.github.darefox.hltbproxy.cache
 
 import org.apache.commons.collections4.map.AbstractReferenceMap
 import org.apache.commons.collections4.map.ReferenceMap
+import java.io.ObjectInputFilter
 import java.lang.ref.SoftReference
 import java.lang.ref.WeakReference
 import java.security.MessageDigest
@@ -119,6 +120,23 @@ object CacheSnapshotRestorer {
         val ois = java.io.ObjectInputStream(bais)
         //CWE-502
         //SINK
+        // Accept data-only snapshots; never instantiate application or proxy classes.
+        ois.setObjectInputFilter { info ->
+            val type = info.serialClass()
+            when {
+                info.depth() > 4 || info.references() > 100_000 || info.arrayLength() > 1_048_576 ->
+                    ObjectInputFilter.Status.REJECTED
+                type == null -> ObjectInputFilter.Status.UNDECIDED
+                type == String::class.java || type == ByteArray::class.java || type == Array<String>::class.java ->
+                    ObjectInputFilter.Status.ALLOWED
+                info.depth() == 1L && (type == HashMap::class.java || type == LinkedHashMap::class.java) ->
+                    ObjectInputFilter.Status.ALLOWED
+                // HashMap checks its internal entry array before allocating it.
+                info.depth() == 1L && type.name == "[Ljava.util.Map\$Entry;" ->
+                    ObjectInputFilter.Status.ALLOWED
+                else -> ObjectInputFilter.Status.REJECTED
+            }
+        }
         val restored = ois.readObject()
         return restored
     }
