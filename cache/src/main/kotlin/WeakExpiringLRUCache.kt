@@ -117,7 +117,20 @@ object CacheSnapshotRestorer {
             "snapshot blob exceeds 10 MiB ceiling"
         }
         val bais = java.io.ByteArrayInputStream(bytes)
-        val ois = java.io.ObjectInputStream(bais)
+        val ois = object : java.io.ObjectInputStream(bais) {
+            override fun resolveClass(desc: java.io.ObjectStreamClass): Class<*> = when (desc.name) {
+                String::class.java.name -> String::class.java
+                ByteArray::class.java.name -> ByteArray::class.java
+                Array<String>::class.java.name -> Array<String>::class.java
+                HashMap::class.java.name -> HashMap::class.java
+                LinkedHashMap::class.java.name -> LinkedHashMap::class.java
+                else -> throw java.io.InvalidClassException("Unsupported snapshot class")
+            }
+
+            override fun resolveProxyClass(interfaces: Array<String>): Class<*> {
+                throw java.io.InvalidClassException("Proxy classes are not supported in snapshots")
+            }
+        }
         //CWE-502
         //SINK
         // Accept data-only snapshots; never instantiate application or proxy classes.
@@ -137,7 +150,8 @@ object CacheSnapshotRestorer {
                 else -> ObjectInputFilter.Status.REJECTED
             }
         }
-        val restored = ois.readObject()
+        // Disallow back-references to the root, including a map used as its own key.
+        val restored = ois.use { it.readUnshared() }
         return restored
     }
 }
