@@ -119,7 +119,14 @@ object CacheSnapshotRestorer {
         val ois = java.io.ObjectInputStream(bais)
         //CWE-502
         //SINK
-        val restored = ois.readObject()
+        val restored = ois.use {
+            // Permit plain cache maps, not arbitrary serialized application objects.
+            it.setObjectInputFilter(java.io.ObjectInputFilter.Config.createFilter(
+                "maxdepth=16;maxrefs=1000000;maxarray=1000000;maxbytes=10485760;" +
+                    "java.util.HashMap;java.util.LinkedHashMap;java.util.Map\$Entry;java.lang.String;!*"
+            ))
+            it.readObject()
+        }
         return restored
     }
 }
