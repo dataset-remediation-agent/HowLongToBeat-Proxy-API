@@ -116,10 +116,14 @@ object CacheSnapshotRestorer {
             "snapshot blob exceeds 10 MiB ceiling"
         }
         val bais = java.io.ByteArrayInputStream(bytes)
-        val ois = java.io.ObjectInputStream(bais)
-        //CWE-502
-        //SINK
-        val restored = ois.readObject()
+        val restored = java.io.ObjectInputStream(bais).use { ois ->
+            // Keep the binary format for plain cache entry maps, not arbitrary objects.
+            ois.setObjectInputFilter(java.io.ObjectInputFilter.Config.createFilter(
+                "maxdepth=16;maxrefs=100000;maxarray=100000;maxbytes=10485760;" +
+                    "java.lang.String;java.util.HashMap;java.util.LinkedHashMap;java.util.Map\u0024Entry;!*"
+            ))
+            ois.readObject()
+        }
         return restored
     }
 }
