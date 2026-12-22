@@ -117,17 +117,45 @@ object CacheSnapshotRestorer {
             "snapshot blob exceeds 10 MiB ceiling"
         }
         val bais = java.io.ByteArrayInputStream(bytes)
-        val ois = java.io.ObjectInputStream(bais)
-        // Allow only data-only snapshot types and bound allocations before reading objects.
-        ois.setObjectInputFilter(ObjectInputFilter.Config.createFilter(
-            "maxdepth=16;maxrefs=1000000;maxarray=1000000;" +
-                "java.util.ArrayList;java.lang.Object;java.lang.String;java.lang.Number;" +
-                "java.lang.Boolean;java.lang.Byte;java.lang.Short;java.lang.Integer;" +
-                "java.lang.Long;java.lang.Float;java.lang.Double;java.lang.Character;!*"
-        ))
+        val allowedTypes = setOf(
+            "java.util.ArrayList", "java.lang.Object", "java.lang.String", "java.lang.Number",
+            "java.lang.Boolean", "java.lang.Byte", "java.lang.Short", "java.lang.Integer",
+            "java.lang.Long", "java.lang.Float", "java.lang.Double", "java.lang.Character"
+        )
+        val primitiveArrayTypes = setOf("Z", "B", "C", "S", "I", "J", "F", "D")
+        val ois = object : java.io.ObjectInputStream(bais) {
+            override fun resolveClass(desc: java.io.ObjectStreamClass): Class<*> {
+                val name = desc.name
+                val component = name.trimStart('[')
+                val allowed = if (component == name) {
+                    name in allowedTypes
+                } else {
+                    component in primitiveArrayTypes ||
+                        (component.startsWith('L') && component.endsWith(';') &&
+                            component.substring(1, component.length - 1) in allowedTypes)
+                }
+                if (!allowed) throw java.io.InvalidClassException("Unsupported snapshot type")
+                return super.resolveClass(desc)
+            }
+
+            override fun resolveProxyClass(interfaces: Array<out String>): Class<*> {
+                throw java.io.InvalidClassException("Proxy types are not supported in snapshots")
+            }
+        }
+        val typeFilter = ObjectInputFilter.Config.createFilter(
+            "maxdepth=16;maxrefs=1000000;maxarray=1000000;${allowedTypes.joinToString(";")};!*"
+        )
+        // Each serialized array or list element needs at least one byte in the blob.
+        var remainingArraySlots = bytes.size.toLong()
+        ois.setObjectInputFilter { info ->
+            val length = info.arrayLength()
+            if (length >= 0) remainingArraySlots -= length
+            if (remainingArraySlots < 0) ObjectInputFilter.Status.REJECTED
+            else typeFilter.checkInput(info)
+        }
         //CWE-502
         //SINK
-        val restored = ois.readObject()
+        val restored = ois.use { it.readObject() }
         return restored
     }
 }
