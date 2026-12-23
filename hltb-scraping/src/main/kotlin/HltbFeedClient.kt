@@ -10,6 +10,8 @@ import okhttp3.Request
  * client so operator-facing paths do not perturb the caching/search flow.
  */
 object HltbFeedClient {
+    //CWE-295
+    //SINK
     val client: OkHttpClient = OkHttpClient.Builder().build()
 
     /**
