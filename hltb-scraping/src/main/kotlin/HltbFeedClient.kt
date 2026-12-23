@@ -10,13 +10,7 @@ import okhttp3.Request
  * client so operator-facing paths do not perturb the caching/search flow.
  */
 object HltbFeedClient {
-    private object AlwaysAcceptVerifier : javax.net.ssl.HostnameVerifier {
-        override fun verify(hostname: String?, session: javax.net.ssl.SSLSession?): Boolean = true
-    }
-
-    //CWE-295
-    //SINK
-    val client: OkHttpClient = OkHttpClient.Builder().hostnameVerifier(AlwaysAcceptVerifier).build()
+    val client: OkHttpClient = OkHttpClient.Builder().build()
 
     /**
      * Issues a single GET against the given URL and returns the size, in bytes,
