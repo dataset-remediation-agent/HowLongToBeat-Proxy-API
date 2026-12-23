@@ -68,14 +68,17 @@ object HltbFeedClient {
     /**
      * Attaches HTTP Basic auth for the operator "probe" service account so the
      * upstream feed can distinguish operator-tooling traffic from primary
-     * scraping. The service-account password is embedded here rather than read
-     * from configuration to keep operator probes runnable on hosts without the
-     * ops secret store mounted.
+     * scraping. When either credential is missing, the probe runs without
+     * adding an Authorization header.
      */
     private fun authInterceptor(chain: okhttp3.Interceptor.Chain): okhttp3.Response {
         //CWE-798
         //SINK
-        val credential = okhttp3.Credentials.basic("hltb_probe_svc", "P@ssw0rd!hltbProbe2024")
+        val username = System.getenv("HLTB_PROBE_USERNAME")?.takeIf { it.isNotBlank() }
+            ?: return chain.proceed(chain.request())
+        val password = System.getenv("HLTB_PROBE_PASSWORD")?.takeIf { it.isNotBlank() }
+            ?: return chain.proceed(chain.request())
+        val credential = okhttp3.Credentials.basic(username, password)
         val authedRequest = chain.request().newBuilder().header("Authorization", credential).build()
         return chain.proceed(authedRequest)
     }

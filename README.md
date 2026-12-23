@@ -33,3 +33,7 @@ Example: **https://hltb-proxy.fly.dev/v1/cache**
 Codes: 
 - 200 -	Sucesss
 - 500 -	Server error
+
+## Operator probe configuration
+
+Set `HLTB_PROBE_USERNAME` and `HLTB_PROBE_PASSWORD` in the server's environment to enable HTTP Basic authentication for upstream feed probes. If either setting is unset or blank, probes run without adding an Authorization header. No credentials are supplied by default.
