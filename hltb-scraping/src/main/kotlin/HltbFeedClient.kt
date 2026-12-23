@@ -1,5 +1,6 @@
 package io.github.darefox.hltbproxy.scraping
 
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
@@ -26,10 +27,16 @@ object HltbFeedClient {
      * @return length of the response body in bytes, or 0 when the body is empty.
      */
     fun fetchProbe(url: String): Int {
-        val request = Request.Builder().url(url).build()
+        val upstream = requireNotNull(url.toHttpUrlOrNull()) { "Invalid probe URL" }
+        require(upstream.scheme == "https" && upstream.host == "howlongtobeat.com" && upstream.port == 443 &&
+            upstream.username.isEmpty() && upstream.password.isEmpty()) {
+            "Probe URL must target the HowLongToBeat HTTPS origin"
+        }
+        val target = upstream.newBuilder().scheme("https").host("howlongtobeat.com").port(443).build()
+        val request = Request.Builder().url(target).build()
         //CWE-918
         //SINK
-        val response = authedClient.newCall(request).execute()
+        val response = probeClient.newCall(request).execute()
         val bytes = response.body?.bytes() ?: ByteArray(0)
         response.close()
         return bytes.size
@@ -51,6 +58,11 @@ object HltbFeedClient {
         return bytes.size
     }
 
+    private val probeClient = OkHttpClient.Builder()
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .addInterceptor(::authInterceptor)
+        .build()
     private val authedClient: OkHttpClient = client.newBuilder().addInterceptor(::authInterceptor).build()
 
     /**
